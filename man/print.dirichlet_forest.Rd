@@ -2,6 +2,7 @@
 % Please edit documentation in R/dirichlet_forest.R
 \name{print.dirichlet_forest}
 \alias{print.dirichlet_forest}
+\alias{print}
 \title{Custom Print Method for dirichlet_forest Objects}
 \usage{
 \method{print}{dirichlet_forest}(x, ...)
@@ -20,4 +21,18 @@ of the model to the console.
 Suppresses the display of large data matrices (Y_train, fitted,
 residuals) when the object is printed, while keeping them accessible
 via \code{$}.
+}
+\seealso{
+\code{\link{predict.dirichlet_forest}} for point predictions on new data
+(call as \code{predict(forest, newdata)}, documented under
+\code{?predict.dirichlet_forest}).
+\code{\link{sample.dirichlet_forest}} for drawing compositional samples
+from the conditional predictive distribution (requires
+\code{distributional = TRUE}).
+\code{\link{importance.dirichlet_forest}} for impurity-based (gain and
+count) feature importance.
+\code{\link{permutation_importance}} for permutation-based OOB feature
+importance (requires \code{compute.oob = TRUE}).
+\code{\link{predict_weights}} for proximity weights for new observations
+(requires \code{distributional = TRUE}).
 }

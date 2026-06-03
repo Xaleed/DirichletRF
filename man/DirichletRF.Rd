@@ -13,6 +13,7 @@ DirichletRF(
   mtry = -1,
   seed = 123,
   est.method = "mom",
+  distributional = FALSE,
   num.cores = -1,
   replace = FALSE,
   sample.fraction = 1,
@@ -44,6 +45,16 @@ split. Default is \code{sqrt(p)}, indicated by \code{-1}.}
 distribution when splitting is done. Users may either use maximum
 likelihood (\code{"mle"}) or method of moments (\code{"mom"}).
 Default is \code{"mom"}.}
+
+\item{distributional}{Logical. If \code{TRUE}, the forest stores the
+training indices at every leaf node, enabling distributional (weight-based)
+predictions at test time. For each test point, the forest computes a
+weighted empirical distribution over training observations — weights are
+proportional to co-occurrence in the same leaf across trees — and a new
+Dirichlet is fitted to that weighted distribution via \code{est.method}.
+This produces a full predictive distribution rather than a single point
+estimate, at the cost of higher memory usage since leaf sample indices are
+retained for all trees. Default is \code{FALSE}.}
 
 \item{num.cores}{Number of OpenMP threads used for parallel tree building.
 The default is \code{-1} which uses all the cores on the system minus 1.
@@ -90,6 +101,10 @@ was used.}
 tree.}
 \item{\code{compute.oob}}{Logical indicating whether OOB prediction was
 computed.}
+\item{\code{distributional}}{Logical indicating whether the forest was
+built in distributional mode (leaf sample indices retained).}
+\item{\code{est.method}}{The estimation method used (\code{"mom"} or
+\code{"mle"}).}
 \item{\code{Y_train}}{The training compositional response matrix.}
 \item{\code{fitted}}{A list of fitted values on the training data:
 \describe{
@@ -121,8 +136,8 @@ the best split variable across all trees and all internal
 nodes.}
 }
 }
-\item{\code{oob}}{A list of OOB results. Both elements are \code{NA}
-when \code{compute.oob = FALSE}:
+\item{\code{oob}}{A list of OOB results. All elements are \code{NA}
+or \code{NULL} when \code{compute.oob = FALSE}:
 \describe{
 \item{\code{mse}}{Scalar OOB mean squared error, averaged over
 all components and all observations that appeared OOB at least
@@ -130,17 +145,66 @@ once.}
 \item{\code{predictions}}{An (n x k) matrix of OOB predictions.
 Rows corresponding to observations that never appeared OOB are
 \code{NA}.}
+\item{\code{alpha_predictions}}{An (n x k) matrix of OOB
+Dirichlet alpha parameter estimates, averaged over OOB trees.
+\code{NA} for observations never out-of-bag.}
+\item{\code{weights}}{An (n x n) matrix of OOB proximity weights.
+\code{weights[i, j]} is the average fraction of OOB trees in
+which observations \code{i} and \code{j} landed in the same
+leaf. Only available when both \code{distributional = TRUE} and
+\code{compute.oob = TRUE}; \code{NULL} otherwise. The matrix
+is generally asymmetric since row \code{i} is averaged only
+over trees where \code{i} was out-of-bag.}
 }
 }
 }
 }
 \description{
-Build a Dirichlet random forest for compositional responses. In
-compositional data analysis (CoDA), parts reside in the simplex, and this
-random forest ensures model output abide by CoDA principles. The
-implementation uses OpenMP for parallel tree building.
+\code{DirichletRF} fits a random forest tailored to compositional
+responses, i.e.\ non-negative vectors that sum to one and therefore
+reside in the unit simplex. Each tree is grown by recursively
+partitioning the covariate space using a \strong{Dirichlet
+log-likelihood splitting criterion}: at every internal node the
+candidate split that maximises the gain in Dirichlet log-likelihood
+is selected.
 }
 \details{
+\strong{Predictions.} The fitted forest produces two complementary
+point-prediction surfaces: a \emph{mean-based} prediction (the
+sample mean of training responses in the matched leaf) and a
+\emph{parameter-based} prediction. The forest is also able to produce
+\strong{full distributional (weight-based) predictions}: Trains a Distributional Random Forest which estimates the full conditional distribution \eqn{P(Y | X)}
+for possibly multivariate response Y and predictors X. The conditional distribution estimate is represented
+as a weighted distribution of the training data. The weights can be conveniently used in the downstream analysis
+to estimate any quantity of interest \eqn{\tau(P(Y | X))}.
+
+\strong{Out-of-bag (OOB) evaluation.} Each observation is predicted
+exclusively by trees for which it was held out. The OOB prediction
+matrix and scalar OOB MSE are returned in \code{$oob}; the full
+prediction matrix is also available so users may apply any
+alternative compositional error measure such as the Aitchison
+distance.
+
+\strong{Feature importance.} Three complementary importance
+measures are computed automatically:
+\describe{
+\item{Gain (raw \& normalised)}{Total Dirichlet log-likelihood
+gain accumulated over every split where a feature was chosen,
+summed across all trees. The normalised version sums to 1,
+facilitating comparison across forests.}
+\item{Split count}{Number of times a feature was selected as the
+best split variable across all internal nodes and all trees.}
+\item{Permutation importance}{Computed post-hoc via
+\code{\link{permutation_importance}}: the mean increase in OOB
+loss when a feature's values are randomly permuted within each
+tree's OOB sample, with a scaled (t-statistic-like) variant
+that accounts for tree-to-tree variability. Supports
+Aitchison distance, MSE, and KL divergence as loss functions.}
+}
+
+The implementation delegates all tree-building to compiled C++ code
+and uses \strong{OpenMP} for parallel construction of trees.
+
 \strong{Out-of-Bag (OOB) Predictions}
 
 When \code{compute.oob = TRUE}, each observation is predicted by averaging
@@ -223,8 +287,24 @@ colnames(Xtest) <- paste0("X", 1:p)
 pred <- predict(forest, Xtest)
 head(pred$mean_predictions)
 param_pred <- pred$alpha_predictions / rowSums(pred$alpha_predictions)
-}
 
+ # ── Distributional forest with OOB weight matrix ───────────────────────────
+forest_dist <- DirichletRF(X, Y, num.trees = 100, num.cores = 1,
+                            replace = TRUE, sample.fraction = 1.0,
+                            compute.oob = TRUE, distributional = TRUE)
+
+# OOB weight matrix: n x n, W[i,j] = proximity of i to j via OOB trees
+W <- forest_dist$oob$weights
+dim(W)
+
+# Symmetrise if a symmetric proximity matrix is preferred
+W_sym <- (W + t(W)) / 2
+
+# Weights for new observations
+Xtest <- matrix(rnorm(5 * p), 5, p)
+colnames(Xtest) <- paste0("X", 1:p)
+W_new <- predict_weights(forest_dist, Xtest)  # 5 x n_train
+}
 }
 \references{
 Masoumifard, K., van der Westhuizen, S., & Gardner-Lubbe, S. (2026).
@@ -235,6 +315,18 @@ Directionality, and Space-Time Dynamics.
 Chapman & Hall/CRC. ISBN: 9781032903910.
 }
 \seealso{
-\code{\link{predict.dirichlet_forest}} for making predictions on new data.
-\code{\link{importance}} for a summary of feature importance.
+\code{\link{predict.dirichlet_forest}} for point predictions on new data
+(call as \code{predict(forest, newdata)}, documented under
+\code{?predict.dirichlet_forest}).
+\code{\link{print.dirichlet_forest}} for a summary of the fitted object
+(call as \code{print(forest)} or just \code{forest}).
+\code{\link{sample.dirichlet_forest}} for drawing compositional samples
+from the conditional predictive distribution (requires
+\code{distributional = TRUE}).
+\code{\link{importance.dirichlet_forest}} for impurity-based (gain and
+count) feature importance.
+\code{\link{permutation_importance}} for permutation-based OOB feature
+importance (requires \code{compute.oob = TRUE}).
+\code{\link{predict_weights}} for proximity weights for new observations
+(requires \code{distributional = TRUE}).
 }

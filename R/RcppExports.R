@@ -25,7 +25,19 @@ PredictDirichletForest <- function(forest_model, X_new, method = "mom", use_leaf
     .Call(`_DirichletRF_PredictDirichletForest`, forest_model, X_new, method, use_leaf_predictions)
 }
 
-GetSampleWeights <- function(forest_model, test_sample) {
-    .Call(`_DirichletRF_GetSampleWeights`, forest_model, test_sample)
+DrawConditionalSample <- function(forest_model, test_sample, size) {
+    .Call(`_DirichletRF_DrawConditionalSample`, forest_model, test_sample, size)
+}
+
+OOBWeightMatrix <- function(forest_model, X_train) {
+    .Call(`_DirichletRF_OOBWeightMatrix`, forest_model, X_train)
+}
+
+PredictWeights <- function(forest_model, X_new) {
+    .Call(`_DirichletRF_PredictWeights`, forest_model, X_new)
+}
+
+PermutationImportance <- function(forest_model, X, Y, loss = "aitchison", num_permutations = 5L, seed = 42L) {
+    .Call(`_DirichletRF_PermutationImportance`, forest_model, X, Y, loss, num_permutations, seed)
 }
 
