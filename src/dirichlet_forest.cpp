@@ -615,8 +615,15 @@ List DirichletForest(NumericMatrix X, NumericMatrix Y, int B = 100,
                                compute_oob ? n_classes  : 1);
     oob_pred_mat.fill(NA_REAL);
 
+    // Second OOB matrix for alpha predictions
+    NumericMatrix oob_alpha_mat(compute_oob ? n_samples : 1,
+                                compute_oob ? n_classes  : 1);
+    oob_alpha_mat.fill(NA_REAL);
+
     if (compute_oob) {
-        std::vector<std::vector<double>> oob_pred_sum(n_samples,
+        std::vector<std::vector<double>> oob_mean_sum(n_samples,
+            std::vector<double>(n_classes, 0.0));
+        std::vector<std::vector<double>> oob_alpha_sum(n_samples,
             std::vector<double>(n_classes, 0.0));
         std::vector<int> oob_pred_count(n_samples, 0);
 
@@ -626,25 +633,30 @@ List DirichletForest(NumericMatrix X, NumericMatrix Y, int B = 100,
                 for (int f = 0; f < n_features; f++)
                     sample[f] = X_vec[i * n_features + f];
                 Node* leaf = FindLeafNode1D(forest[b], sample);
-                for (int j = 0; j < n_classes; j++)
-                    oob_pred_sum[i][j] += leaf->mean_prediction[j];
+                for (int j = 0; j < n_classes; j++) {
+                    oob_mean_sum[i][j]  += leaf->mean_prediction[j];
+                    oob_alpha_sum[i][j] += leaf->alpha_prediction[j];
+                }
                 oob_pred_count[i]++;
             }
         }
 
         double oob_mse_acc = 0.0;
         int    oob_valid   = 0;
-        oob_pred_mat       = NumericMatrix(n_samples, n_classes);
+        oob_pred_mat  = NumericMatrix(n_samples, n_classes);
+        oob_alpha_mat = NumericMatrix(n_samples, n_classes);
         oob_pred_mat.fill(NA_REAL);
+        oob_alpha_mat.fill(NA_REAL);
 
         for (int i = 0; i < n_samples; i++) {
             if (oob_pred_count[i] == 0) continue;
             double obs_mse = 0.0;
             for (int j = 0; j < n_classes; j++) {
-                double pred  = oob_pred_sum[i][j] / oob_pred_count[i];
+                double pred  = oob_mean_sum[i][j] / oob_pred_count[i];
                 double resid = Y_vec[i * n_classes + j] - pred;
                 obs_mse += resid * resid;
-                oob_pred_mat(i, j) = pred;
+                oob_pred_mat(i, j)  = pred;
+                oob_alpha_mat(i, j) = oob_alpha_sum[i][j] / oob_pred_count[i];
             }
             oob_mse_acc += obs_mse / n_classes;
             oob_valid++;
@@ -657,16 +669,29 @@ List DirichletForest(NumericMatrix X, NumericMatrix Y, int B = 100,
     for (int i = 0; i < B; i++)
         forest_ptrs[i] = XPtr<Node>(forest[i], true);
 
+    // Convert per-tree OOB index sets to an R list of integer vectors.
+    // Each element b is a 1-based integer vector of OOB row indices for tree b
+    // (empty when compute_oob = false).
+    List oob_indices_list(B);
+    for (int b = 0; b < B; b++) {
+        IntegerVector iv(oob_indices[b].size());
+        for (int k = 0; k < (int)oob_indices[b].size(); k++)
+            iv[k] = oob_indices[b][k] + 1;   // convert to 1-based for R
+        oob_indices_list[b] = iv;
+    }
+
     List result = List::create(
-        Named("forest")           = forest_ptrs,
-        Named("n_trees")          = B,
-        Named("n_features")       = n_features,
-        Named("n_classes")        = n_classes,
-        Named("store_samples")    = store_samples,
-        Named("importance_gain")  = imp_gain,
-        Named("importance_count") = imp_count,
-        Named("oob_mse")          = oob_mse,
-        Named("oob_predictions")  = oob_pred_mat
+        Named("forest")                = forest_ptrs,
+        Named("n_trees")               = B,
+        Named("n_features")            = n_features,
+        Named("n_classes")             = n_classes,
+        Named("store_samples")         = store_samples,
+        Named("importance_gain")       = imp_gain,
+        Named("importance_count")      = imp_count,
+        Named("oob_mse")               = oob_mse,
+        Named("oob_predictions")       = oob_pred_mat,
+        Named("oob_alpha_predictions") = oob_alpha_mat,
+        Named("oob_indices")           = oob_indices_list
     );
 
     if (store_samples) {
@@ -758,6 +783,11 @@ std::unordered_map<int, double> ComputeWeights(
 
 // ============================================================================
 // WEIGHT-BASED PREDICTION (distributional path)
+// NOTE: This function is not reachable through the public R API in the current
+// version. PredictDirichletForest hardcodes use_leaf_predictions = TRUE, so
+// GetLeafPredictions is always used instead. Distributional predictions are
+// exposed via PredictWeights and DrawConditionalSample. This function is
+// retained for potential future use.
 // ============================================================================
 // [[Rcpp::export]]
 List PredictDirichletForestWeightBased(List forest_model,
@@ -850,41 +880,349 @@ List PredictDirichletForest(List forest_model, NumericMatrix X_new,
 }
 
 // ============================================================================
-// GET SAMPLE WEIGHTS (analysis utility)
+// DRAW CONDITIONAL SAMPLE
 // ============================================================================
+// Given a single test covariate vector, compute forest proximity weights over
+// training observations and return a weighted-bootstrap draw of `size` rows
+// from the training Y matrix.  Requires store_samples = TRUE.
 // [[Rcpp::export]]
-List GetSampleWeights(List forest_model, NumericVector test_sample) {
+NumericMatrix DrawConditionalSample(List forest_model,
+                                    NumericVector test_sample,
+                                    int size) {
     List          forest_ptrs = forest_model["forest"];
     int           n_trees     = forest_model["n_trees"];
     NumericMatrix Y_train_mat = forest_model["Y_train"];
     int           n_classes   = Y_train_mat.ncol();
     int           n_train     = Y_train_mat.nrow();
 
-    std::vector<double> sample(test_sample.begin(), test_sample.end());
-    auto weights = ComputeWeights(sample, forest_ptrs, n_trees);
+    if (size < 1)
+        stop("size must be a positive integer");
 
-    std::vector<int>    sidx;
-    std::vector<double> sval;
-    for (const auto& e : weights) {
-        sidx.push_back(e.first);
-        sval.push_back(e.second);
+    std::vector<double> x(test_sample.begin(), test_sample.end());
+    auto weights = ComputeWeights(x, forest_ptrs, n_trees);
+
+    // Collect non-zero weight indices and their probabilities
+    std::vector<int>    widx;
+    std::vector<double> wval;
+    for (const auto& e : weights)
+        if (e.second > 1e-10) {
+            widx.push_back(e.first);
+            wval.push_back(e.second);
+        }
+
+    NumericMatrix out(size, n_classes);
+
+    if (widx.empty()) {
+        // Fallback: uniform draw from all training rows
+        RNGScope rng;
+        IntegerVector pool = sample(n_train, size, true);
+        for (int i = 0; i < size; i++)
+            for (int j = 0; j < n_classes; j++)
+                out(i, j) = Y_train_mat(pool[i] - 1, j);
+        return out;
     }
 
-    int           nw = (int)sidx.size();
-    NumericMatrix Y_weighted(nw, n_classes);
+    // Weighted-bootstrap draw using R's sample machinery
+    int       nw = (int)widx.size();
+    NumericVector probs(nw);
+    for (int k = 0; k < nw; k++) probs[k] = wval[k];
 
-    std::vector<double> Y_train(n_train * n_classes);
-    for (int i = 0; i < n_train; i++)
+    RNGScope rng;
+    IntegerVector draws = sample(nw, size, true, probs);
+
+    for (int i = 0; i < size; i++) {
+        int train_idx = widx[draws[i] - 1];   // R is 1-indexed
         for (int j = 0; j < n_classes; j++)
-            Y_train[i * n_classes + j] = Y_train_mat(i, j);
+            out(i, j) = Y_train_mat(train_idx, j);
+    }
 
-    for (int i = 0; i < nw; i++)
-        for (int j = 0; j < n_classes; j++)
-            Y_weighted(i, j) = Y_train[sidx[i] * n_classes + j];
+    return out;
+}
 
-    return List::create(
-        Named("sample_indices") = sidx,
-        Named("weights")        = sval,
-        Named("Y_values")       = Y_weighted
+// ============================================================================
+// OOB PROXIMITY / WEIGHT MATRIX (distributional + OOB path)
+// ============================================================================
+// [[Rcpp::export]]
+NumericMatrix OOBWeightMatrix(List forest_model, NumericMatrix X_train) {
+
+    List forest_ptrs  = forest_model["forest"];
+    List oob_idx_list = forest_model["oob_indices"];
+    int  n_trees      = forest_model["n_trees"];
+    int  n_features   = X_train.ncol();
+    int  n            = X_train.nrow();
+
+    std::vector<double> X_vec(n * n_features);
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < n_features; j++)
+            X_vec[i * n_features + j] = X_train(i, j);
+
+    std::vector<std::vector<double>> W(n, std::vector<double>(n, 0.0));
+    std::vector<int> oob_tree_count(n, 0);
+
+    for (int b = 0; b < n_trees; b++) {
+        IntegerVector oob_r = oob_idx_list[b];
+        if (oob_r.size() == 0) continue;
+
+        XPtr<Node> tree_ptr(as<SEXP>(forest_ptrs[b]));
+
+        for (int k = 0; k < (int)oob_r.size(); k++) {
+            int i = oob_r[k] - 1;
+
+            std::vector<double> xi(n_features);
+            for (int j = 0; j < n_features; j++)
+                xi[j] = X_vec[i * n_features + j];
+
+            Node* leaf = FindLeafNode1D(tree_ptr, xi);
+            if (leaf->leaf_samples.empty()) continue;
+
+            double w = 1.0 / leaf->leaf_samples.size();
+            for (int idx : leaf->leaf_samples)
+                W[i][idx] += w;
+
+            oob_tree_count[i]++;
+        }
+    }
+
+    NumericMatrix out(n, n);
+    for (int i = 0; i < n; i++) {
+        double denom = (oob_tree_count[i] > 0) ? oob_tree_count[i] : 1.0;
+        for (int j = 0; j < n; j++)
+            out(i, j) = W[i][j] / denom;
+    }
+
+    return out;
+}
+
+// ============================================================================
+// WEIGHT MATRIX FOR NEW OBSERVATIONS
+// ============================================================================
+// [[Rcpp::export]]
+NumericMatrix PredictWeights(List forest_model, NumericMatrix X_new) {
+
+    List forest_ptrs = forest_model["forest"];
+    int  n_trees     = forest_model["n_trees"];
+    int  n_features  = X_new.ncol();
+    int  n_test      = X_new.nrow();
+    int  n_train     = as<NumericMatrix>(forest_model["Y_train"]).nrow();
+
+    NumericMatrix out(n_test, n_train);
+
+    for (int i = 0; i < n_test; i++) {
+        std::vector<double> xi(n_features);
+        for (int j = 0; j < n_features; j++)
+            xi[j] = X_new(i, j);
+
+        auto weights = ComputeWeights(xi, forest_ptrs, n_trees);
+        for (const auto& e : weights)
+            out(i, e.first) = e.second;
+    }
+
+    return out;
+}
+
+
+
+
+
+// [[Rcpp::export]]
+DataFrame PermutationImportance(List forest_model,
+                                NumericMatrix X,
+                                NumericMatrix Y,
+                                std::string loss = "aitchison",
+                                int num_permutations = 5,
+                                int seed = 42) {
+
+    List   forest_ptrs = forest_model["forest"];
+    List   oob_idx_list = forest_model["oob_indices"];
+    int    n_trees   = forest_model["n_trees"];
+    int    n         = X.nrow();
+    int    p         = X.ncol();
+    int    k         = Y.ncol();
+
+    // ── Copy to STL once ────────────────────────────────────────────────────
+    std::vector<double> X_vec(n * p);
+    std::vector<double> Y_vec(n * k);
+    for (int i = 0; i < n; i++) {
+        for (int j = 0; j < p; j++) X_vec[i * p + j] = X(i, j);
+        for (int j = 0; j < k; j++) Y_vec[i * k + j] = Y(i, j);
+    }
+
+    // ── Loss functions ───────────────────────────────────────────────────────
+    // Each takes true and predicted rows (as flat STL slices) and returns
+    // a scalar error over the OOB sample.
+    const double eps = 1e-10;
+
+    auto aitchison_loss = [&](const std::vector<int>& rows,
+                               const std::vector<std::vector<double>>& pred) {
+        double acc = 0.0;
+        for (int ii = 0; ii < (int)rows.size(); ii++) {
+            int i = rows[ii];
+            // clr of true
+            double lm_true = 0.0, lm_pred = 0.0;
+            for (int j = 0; j < k; j++) {
+                lm_true += std::log(Y_vec[i * k + j] + eps);
+                lm_pred += std::log(pred[ii][j]       + eps);
+            }
+            lm_true /= k; lm_pred /= k;
+            double d = 0.0;
+            for (int j = 0; j < k; j++) {
+                double diff = (std::log(Y_vec[i * k + j] + eps) - lm_true)
+                            - (std::log(pred[ii][j]       + eps) - lm_pred);
+                d += diff * diff;
+            }
+            acc += std::sqrt(d);
+        }
+        return acc / rows.size();
+    };
+
+    auto mse_loss = [&](const std::vector<int>& rows,
+                         const std::vector<std::vector<double>>& pred) {
+        double acc = 0.0;
+        for (int ii = 0; ii < (int)rows.size(); ii++) {
+            int i = rows[ii];
+            for (int j = 0; j < k; j++) {
+                double r = Y_vec[i * k + j] - pred[ii][j];
+                acc += r * r;
+            }
+        }
+        return acc / (rows.size() * k);
+    };
+
+    auto kl_loss = [&](const std::vector<int>& rows,
+                        const std::vector<std::vector<double>>& pred) {
+        double acc = 0.0;
+        for (int ii = 0; ii < (int)rows.size(); ii++) {
+            int i = rows[ii];
+            for (int j = 0; j < k; j++) {
+                double y  = Y_vec[i * k + j] + eps;
+                double yh = pred[ii][j]       + eps;
+                acc += y * std::log(y / yh);
+            }
+        }
+        return acc / rows.size();
+    };
+
+    // ── Helper: predict OOB rows with a single tree ──────────────────────────
+    // Returns a (rows.size() x k) block of mean predictions.
+    auto predict_rows = [&](Node* root,
+                             const std::vector<int>& rows,
+                             const std::vector<double>& X_use) {
+        std::vector<std::vector<double>> out(rows.size(),
+                                             std::vector<double>(k));
+        for (int ii = 0; ii < (int)rows.size(); ii++) {
+            int i = rows[ii];
+            std::vector<double> xi(p);
+            for (int j = 0; j < p; j++) xi[j] = X_use[i * p + j];
+            Node* leaf = FindLeafNode1D(root, xi);
+            out[ii] = leaf->mean_prediction;
+        }
+        return out;
+    };
+
+    // ── RNG ─────────────────────────────────────────────────────────────────
+    std::mt19937 gen(seed);
+
+    // ── Main loop: outer = trees, inner = features ───────────────────────────
+    // vi_matrix[b][j] = mean delta error for tree b, feature j
+    std::vector<std::vector<double>> vi_matrix(n_trees,
+                                               std::vector<double>(p, 0.0));
+
+    for (int b = 0; b < n_trees; b++) {
+
+        IntegerVector oob_r = oob_idx_list[b];
+        if ((int)oob_r.size() < 2) continue;
+
+        // 0-based OOB indices
+        std::vector<int> oob_rows(oob_r.size());
+        for (int ii = 0; ii < (int)oob_r.size(); ii++)
+            oob_rows[ii] = oob_r[ii] - 1;
+
+        XPtr<Node> tree_ptr(as<SEXP>(forest_ptrs[b]));
+        Node* root = tree_ptr;
+
+        // Baseline error — predict once per tree
+        auto baseline_pred = predict_rows(root, oob_rows, X_vec);
+        double baseline_err = (loss == "aitchison") ? aitchison_loss(oob_rows, baseline_pred)
+                            : (loss == "mse")       ? mse_loss      (oob_rows, baseline_pred)
+                                                    : kl_loss       (oob_rows, baseline_pred);
+
+        // Extract OOB X block into a local copy we can permute
+        // Shape: oob_rows.size() x p, stored flat row-major
+        int m = (int)oob_rows.size();
+        std::vector<double> X_oob(m * p);
+        for (int ii = 0; ii < m; ii++)
+            for (int j = 0; j < p; j++)
+                X_oob[ii * p + j] = X_vec[oob_rows[ii] * p + j];
+
+        for (int j = 0; j < p; j++) {
+
+            double perm_err_sum = 0.0;
+
+            for (int r = 0; r < num_permutations; r++) {
+
+                // Permute column j in-place, restore after
+                std::vector<double> col_backup(m);
+                for (int ii = 0; ii < m; ii++)
+                    col_backup[ii] = X_oob[ii * p + j];
+
+                std::vector<int> perm_order(m);
+                std::iota(perm_order.begin(), perm_order.end(), 0);
+                std::shuffle(perm_order.begin(), perm_order.end(), gen);
+                for (int ii = 0; ii < m; ii++)
+                    X_oob[ii * p + j] = col_backup[perm_order[ii]];
+
+                // Predict on permuted X_oob
+                // Need predict_rows to index into X_oob, not X_vec.
+                // Use a local flat X that maps oob_rows[ii] -> X_oob row ii.
+                // Easiest: build a temporary full-size X with oob rows swapped.
+                // Better: adapt predict_rows to take a compact matrix directly.
+                std::vector<std::vector<double>> perm_pred(m,
+                    std::vector<double>(k));
+                for (int ii = 0; ii < m; ii++) {
+                    std::vector<double> xi(p);
+                    for (int jj = 0; jj < p; jj++)
+                        xi[jj] = X_oob[ii * p + jj];
+                    Node* leaf = FindLeafNode1D(root, xi);
+                    perm_pred[ii] = leaf->mean_prediction;
+                }
+
+                perm_err_sum += (loss == "aitchison")
+                    ? aitchison_loss(oob_rows, perm_pred)
+                    : (loss == "mse") ? mse_loss(oob_rows, perm_pred)
+                                      : kl_loss (oob_rows, perm_pred);
+
+                // Restore column j
+                for (int ii = 0; ii < m; ii++)
+                    X_oob[ii * p + j] = col_backup[ii];
+            }
+
+            vi_matrix[b][j] = (perm_err_sum / num_permutations) - baseline_err;
+        }
+    }
+
+    // ── Aggregate ────────────────────────────────────────────────────────────
+    std::vector<double> vi_mean(p, 0.0);
+    std::vector<double> vi_sq  (p, 0.0);
+
+    for (int b = 0; b < n_trees; b++)
+        for (int j = 0; j < p; j++) {
+            vi_mean[j] += vi_matrix[b][j];
+            vi_sq[j]   += vi_matrix[b][j] * vi_matrix[b][j];
+        }
+
+    NumericVector importance(p), importance_sd(p), importance_scaled(p);
+    for (int j = 0; j < p; j++) {
+        double mean = vi_mean[j] / n_trees;
+        double var  = vi_sq[j] / n_trees - mean * mean;
+        double sd   = (var > 0.0) ? std::sqrt(var) : 0.0;
+        importance[j]        = mean;
+        importance_sd[j]     = sd;
+        importance_scaled[j] = (sd > 0.0) ? mean / sd : 0.0;
+    }
+
+    return DataFrame::create(
+        Named("importance")        = importance,
+        Named("importance_scaled") = importance_scaled,
+        Named("importance_sd")     = importance_sd
     );
 }
