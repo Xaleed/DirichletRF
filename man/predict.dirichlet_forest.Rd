@@ -2,6 +2,7 @@
 % Please edit documentation in R/dirichlet_forest.R
 \name{predict.dirichlet_forest}
 \alias{predict.dirichlet_forest}
+\alias{predict}
 \title{Predict with a Dirichlet Forest}
 \usage{
 \method{predict}{dirichlet_forest}(object, newdata, ...)
@@ -51,4 +52,17 @@ pred   <- predict(forest, Xtest)
 param_pred  <- pred$alpha_predictions / rowSums(pred$alpha_predictions)
 single_pred <- predict(forest, Xtest[1, , drop = FALSE])
 }
+}
+\seealso{
+\code{\link{print.dirichlet_forest}} for a summary of the fitted object
+(call as \code{print(forest)} or just \code{forest}).
+\code{\link{sample.dirichlet_forest}} for drawing compositional samples
+from the conditional predictive distribution (requires
+\code{distributional = TRUE}).
+\code{\link{importance.dirichlet_forest}} for impurity-based (gain and
+count) feature importance.
+\code{\link{permutation_importance}} for permutation-based OOB feature
+importance (requires \code{compute.oob = TRUE}).
+\code{\link{predict_weights}} for proximity weights for new observations
+(requires \code{distributional = TRUE}).
 }
