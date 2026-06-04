@@ -1,227 +1,169 @@
-# DirichletRF 
+# DirichletRF
+
 <p align="center">
   <img src="assets/DirichletRF.jpg" alt="DirichletRF Logo" width="200"/>
 </p>
 
-This repository contains an implementation of a **parallel Dirichlet Random Forest**, designed for modeling **compositional data** in accordance with compositional data analysis (CoDA) principles.
+An R package implementing a **parallel Dirichlet Random Forest** for modeling **compositional data**, built on a Dirichlet log-likelihood splitting criterion and OpenMP-accelerated tree construction.
 
 ---
 
 ## 📦 Installation
 
-### Option 1: Install from CRAN
-```r
-install.packages("DirichletRF")
-```
+### ⭐ Recommended: Install from GitHub (latest version)
 
-### Option 2: Install from GitHub
 ```r
 devtools::install_github("Xaleed/DirichletRF")
 ```
 
-### Option 3: Install pre-built binary (no Rtools required — Windows only)
+The GitHub version includes several features **not yet available on CRAN**:
+- Out-of-bag (OOB) predictions and error estimation
+- Distributional predictions and proximity weights
+- Feature importance (gain, split count, permutation)
 
-Download and install the latest binary release:
+### Install from CRAN (limited features)
+
 ```r
-# Replace v0.1.0 with the latest release version
-install.packages("https://github.com/Xaleed/DirichletRF/releases/download/v0.1.0/DirichletRF_0.1.0.zip",
-                 repos = NULL, type = "win.binary")
+install.packages("DirichletRF")
 ```
 
-Or manually:
-1. Go to [Releases](https://github.com/Xaleed/DirichletRF/releases)
-2. Download the `.zip` file from the latest release
-3. In R: `install.packages("path/to/downloaded/file.zip", repos = NULL, type = "win.binary")`
+> ⚠️ The CRAN version does **not** include OOB estimation, distributional mode, or importance measures. Use the GitHub version for full functionality.
+
+### Windows binary (no Rtools required)
+
+```r
+install.packages(
+  "https://github.com/Xaleed/DirichletRF/releases/download/v0.1.0/DirichletRF_0.1.0.zip",
+  repos = NULL, type = "win.binary"
+)
+```
 
 ---
 
 ## 🚀 Quick Start
+
 ```r
 library(DirichletRF)
 
-# Generate predictors
-n <- 500
-p <- 4
+set.seed(42)
+n <- 200; p <- 5
 X <- matrix(rnorm(n * p), n, p)
+colnames(X) <- paste0("X", 1:p)
 
-# Generate compositional responses
-alpha <- c(2, 3, 4)
-G <- matrix(rgamma(n * length(alpha), shape = rep(alpha, each = n)), n, length(alpha))
+# X1 and X2 are informative
+alpha_mat <- cbind(2 + 3 * (X[,1] > 0), 3 + 3 * (X[,2] > 0), rep(4, n))
+G <- matrix(rgamma(n * 3, shape = as.vector(t(alpha_mat))), n, 3, byrow = TRUE)
 Y <- G / rowSums(G)
 
-# Fit a Dirichlet Forest with 100 trees (uses all cores minus one by default)
 forest <- DirichletRF(X, Y, num.trees = 100)
-
-# Print a summary of the fitted model
 print(forest)
-
-# Predict on new data
-X_test <- matrix(rnorm(10 * p), 10, p)
-pred <- predict(forest, X_test)
-
-# Access predictions
-print(pred$mean_predictions)       # Mean-based predictions
-print(pred$alpha_predictions)      # Estimated Dirichlet alpha parameters
-
-# Normalise alpha predictions to get parameter-based predictions
-param_pred <- pred$alpha_predictions / rowSums(pred$alpha_predictions)
-
-# Access fitted values
-print(forest$fitted$alpha_hat)     # Estimated alpha parameters (α̂)
-print(forest$fitted$mean_based)    # Fitted values from sample means
-print(forest$fitted$param_based)   # Fitted values from normalised parameters
-
-# Access residuals
-print(forest$residuals$mean_based)  # Residuals for mean-based predictions
-print(forest$residuals$param_based) # Residuals for parameter-based predictions
 ```
 
 ---
 
-## 🔧 Key Features
+## 🔧 Features & Examples
 
-### **Parallel Processing via OpenMP**
-- Trees are built in parallel using **OpenMP** directly in C++
-- Set `num.cores = -1` (default) to use all available cores minus one
-- Set `num.cores = 1` to build sequentially
-- No cluster setup or cleanup required
+### Prediction
 
-### **Two Prediction Modes**
-
-#### Mean-Based Predictions
-Predictions are computed as the average of compositional responses within each terminal node, then averaged across all trees:
 ```r
-pred <- predict(forest, X_test)
-print(pred$mean_predictions)
-```
+Xtest <- matrix(rnorm(10 * p), 10, p)
+colnames(Xtest) <- paste0("X", 1:p)
 
-#### Parameter-Based Predictions
-Predictions are derived from the estimated Dirichlet alpha parameters within each terminal node, then normalised:
-```r
-param_pred <- pred$alpha_predictions / rowSums(pred$alpha_predictions)
-```
-
-### **Parameter Estimation**
-Choose between Method of Moments (`est.method = "mom"`, default) or Maximum Likelihood Estimation (`est.method = "mle"`):
-```r
-forest_mle <- DirichletRF(X, Y, est.method = "mle")
-```
-
-### **Fitted Values and Residuals**
-The model automatically computes and stores three types of fitted values and two types of residuals after training:
-```r
-# Fitted values
-alpha_hat   <- forest$fitted$alpha_hat     # Estimated concentration parameters (α̂)
-mean_fit    <- forest$fitted$mean_based    # Mean-based fitted values
-param_fit   <- forest$fitted$param_based   # Parameter-based fitted values
-
-# Residuals (Y - fitted)
-resid_mean  <- forest$residuals$mean_based
-resid_param <- forest$residuals$param_based
-
-# Compare RMSE
-rmse_mean  <- sqrt(mean(resid_mean^2))
-rmse_param <- sqrt(mean(resid_param^2))
-print(paste("RMSE (mean-based):", round(rmse_mean, 4)))
-print(paste("RMSE (param-based):", round(rmse_param, 4)))
+pred <- predict(forest, Xtest)
+pred$mean_predictions                              # mean-based predictions
+pred$alpha_predictions / rowSums(pred$alpha_predictions)  # parameter-based
 ```
 
 ---
 
-## ⚙️ Function Reference
+### OOB Estimation
 
-### `DirichletRF()`
-Main function to build a Dirichlet Random Forest.
+Requires `replace = TRUE` or `sample.fraction < 1`. Not available in the CRAN version.
 
-**Parameters:**
-- `X`: Numeric predictor matrix (n × p). Only numeric covariates are supported; use one-hot encoding for categorical variables.
-- `Y`: Compositional response matrix (n × k); rows must sum to 1
-- `num.trees`: Number of trees (default: `100`)
-- `max.depth`: Maximum tree depth (default: `10`)
-- `min.node.size`: Minimum observations per leaf (default: `5`)
-- `mtry`: Number of candidate features at each split; `-1` uses `sqrt(p)` (default: `-1`)
-- `seed`: Random seed for the C++ RNG (default: `123`)
-- `est.method`: Dirichlet parameter estimation method, `"mom"` or `"mle"` (default: `"mom"`)
-- `num.cores`: Number of OpenMP threads; `-1` uses all cores minus one (default: `-1`)
-
-**Note:** Out-of-bag (OOB) error estimation is not supported in this version.
-
-**Returns:** A `dirichlet_forest` object containing:
-- `type`: Parallelisation type (`"openmp"` or `"sequential"`)
-- `num.cores`: Number of cores used
-- `num.trees`: Total number of trees
-- `Y_train`: Training responses
-- `fitted`: List with `alpha_hat`, `mean_based`, and `param_based` fitted values
-- `residuals`: List with `mean_based` and `param_based` residuals
-
----
-
-### `predict.dirichlet_forest()`
-Make predictions with a trained forest. Called via the standard `predict()` generic.
-
-**Parameters:**
-- `object`: A `dirichlet_forest` object returned by `DirichletRF()`
-- `newdata`: Numeric matrix of new covariates (n_new × p), or a vector for a single observation
-- `...`: Currently unused
-
-**Returns:** A list with:
-- `alpha_predictions`: Estimated Dirichlet alpha parameters (n_new × k matrix)
-- `mean_predictions`: Mean-based compositional predictions (n_new × k matrix)
 ```r
-pred <- predict(forest, X_test)
+# Bootstrap OOB
+forest_oob <- DirichletRF(X, Y, num.trees = 100,
+                           replace = TRUE, compute.oob = TRUE)
+forest_oob$oob$mse
+forest_oob$oob$predictions   # n x k matrix, NA where never OOB
 
-# Mean-based predictions
-print(pred$mean_predictions)
-
-# Parameter-based predictions (normalise alpha)
-param_pred <- pred$alpha_predictions / rowSums(pred$alpha_predictions)
-
-# Single observation prediction
-single_pred <- predict(forest, X_test[1, , drop = FALSE])
+# Subsampling OOB
+forest_sub <- DirichletRF(X, Y, num.trees = 100,
+                           replace = FALSE, sample.fraction = 0.632,
+                           compute.oob = TRUE)
+forest_sub$oob$mse
 ```
 
 ---
 
-### `print.dirichlet_forest()`
-Prints a concise summary of the fitted model, suppressing large data structures.
+### Feature Importance
+
+Not available in the CRAN version.
+
 ```r
-print(forest)
-# ============================================
-# Dirichlet Forest Model
-# ============================================
-#  Type:          openmp
-#  Total Trees:   100
-#  Cores Used:    7
-#  Training Data: 500 observations (n) x 3 components (k)
-# --------------------------------------------
-#  Note: Large data structures (fitted values,
-#        residuals) are suppressed.
-#
-#  Access via:
-#    $Y_train
-#    $fitted$alpha_hat
-#    $fitted$mean_based
-#    $fitted$param_based
-#    $residuals$mean_based
-#    $residuals$param_based
-# ============================================
+# Impurity-based: gain and split count
+importance(forest)
+
+# Permutation-based (requires compute.oob = TRUE)
+permutation_importance(forest_oob, X, loss = "aitchison",
+                       num.permutations = 10, seed = 42L)
+```
+
+Both return a data frame sorted by importance descending. `permutation_importance()` supports `"aitchison"` (default), `"mse"`, and `"kl"` as loss functions.
+
+---
+
+### Distributional Mode & Proximity Weights
+
+Stores leaf indices so the forest can return a weighted distribution over training observations for any test point. Not available in the CRAN version.
+
+```r
+forest_dist <- DirichletRF(X, Y, num.trees = 100, distributional = TRUE)
+
+# n_test x n_train weight matrix; rows sum to 1
+W <- predict_weights(forest_dist, Xtest)
+
+# Weighted conditional mean
+Y_hat <- W %*% Y
+
+# Draw samples from the conditional distribution P(Y | x_new)
+draws <- sample_conditional(forest_dist, x_new = Xtest[1, ], size = 200L)
+colMeans(draws)   # estimated conditional mean
 ```
 
 ---
 
-## 💡 Tips
+### OOB Proximity Matrix
 
-1. **Numeric covariates only**: The current version does not support categorical covariates directly. Use one-hot encoding as a workaround.
-2. **Normalised responses**: Ensure rows of `Y` sum to 1 before fitting.
-3. **Core selection**: `num.cores = -1` (default) automatically uses all available cores minus one. Use `num.cores = 1` for fully sequential execution.
-4. **OOB not available**: This implementation does not support out-of-bag error estimation.
-5. **Parameter vs mean predictions**: Use `mean_predictions` for averaging-based results and normalised `alpha_predictions` for parameter-based results.
+Available when both `distributional = TRUE` and `compute.oob = TRUE`.
+
+```r
+forest_full <- DirichletRF(X, Y, num.trees = 100,
+                            distributional = TRUE,
+                            replace = TRUE, compute.oob = TRUE)
+
+W_oob <- forest_full$oob$weights   # n x n, generally asymmetric
+W_sym <- (W_oob + t(W_oob)) / 2   # symmetrise if needed
+```
 
 ---
 
-## 📄 License
+## ⚙️ Main Parameters
 
-GPL-3
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `num.trees` | `100` | Number of trees |
+| `max.depth` | `10` | Maximum tree depth |
+| `min.node.size` | `5` | Minimum leaf size |
+| `mtry` | `-1` (= √p) | Candidate features per split |
+| `est.method` | `"mom"` | `"mom"` or `"mle"` |
+| `num.cores` | `-1` (all−1) | OpenMP threads |
+| `replace` | `FALSE` | Bootstrap or subsampling |
+| `sample.fraction` | `1.0` | Fraction of data per tree |
+| `compute.oob` | `FALSE` | Compute OOB predictions |
+| `distributional` | `FALSE` | Store leaf indices for weight-based predictions |
+
+> **Note:** `X` must be numeric. Use one-hot encoding for categorical covariates. Rows of `Y` must sum to 1.
 
 ---
 
@@ -229,12 +171,11 @@ GPL-3
 
 Masoumifard, K., van der Westhuizen, S., & Gardner-Lubbe, S. (2026).
 Dirichlet random forest for predicting compositional data.
-In A. Bekker, P. Nagar, J. Ferreira, B. Erasmus, & A. Ramoelo (Eds.),
-Environmental Modelling with Contemporary Statistics: Learning, Directionality, and Space-Time Dynamics.
+In A. Bekker et al. (Eds.), *Environmental Modelling with Contemporary Statistics*.
 Chapman & Hall/CRC. ISBN: 9781032903910.
 
 ---
 
-## 🤝 Contributing
+## 📄 License
 
-Contributions, issues, and feature requests are welcome! Feel free to check the issues page.
+GPL-3
