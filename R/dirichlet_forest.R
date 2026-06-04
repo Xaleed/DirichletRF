@@ -113,7 +113,7 @@
 #' observations never out-of-bag) is returned so users can apply any
 #' alternative error measure directly.
 #'
-#' @return A list of class \code{dirichlet_forest} which contains the
+#' @return A list of class \code{DirichletRF} which contains the
 #'   following elements:
 #' \describe{
 #'   \item{\code{type}}{Parallelisation type used: \code{"openmp"} or
@@ -279,15 +279,15 @@
 #' Chapman & Hall/CRC. ISBN: 9781032903910.
 #'
 #' @seealso
-#' \code{\link{predict.dirichlet_forest}} for point predictions on new data
+#' \code{\link{predict.DirichletRF}} for point predictions on new data
 #'   (call as \code{predict(forest, newdata)}, documented under
-#'   \code{?predict.dirichlet_forest}).
-#' \code{\link{print.dirichlet_forest}} for a summary of the fitted object
+#'   \code{?predict.DirichletRF}).
+#' \code{\link{print.DirichletRF}} for a summary of the fitted object
 #'   (call as \code{print(forest)} or just \code{forest}).
-#' \code{\link{sample.dirichlet_forest}} for drawing compositional samples
+#' \code{\link{sample_conditional}} for drawing compositional samples
 #'   from the conditional predictive distribution (requires
 #'   \code{distributional = TRUE}).
-#' \code{\link{importance.dirichlet_forest}} for impurity-based (gain and
+#' \code{\link{importance.DirichletRF}} for impurity-based (gain and
 #'   count) feature importance.
 #' \code{\link{permutation_importance}} for permutation-based OOB feature
 #'   importance (requires \code{compute.oob = TRUE}).
@@ -392,7 +392,7 @@ DirichletRF <- function(X, Y, num.trees = 100, max.depth = 10,
       weights           = oob_weights   
     )
   )
-  class(result) <- c("dirichlet_forest", "list")
+  class(result) <- c("DirichletRF", "list")
 
   # ── Fitted values and residuals ──────────────────────────────────────────
   # Only populated when compute.oob = TRUE, so each observation is predicted
@@ -418,7 +418,7 @@ DirichletRF <- function(X, Y, num.trees = 100, max.depth = 10,
         message(
           "compute.oob = FALSE: $fitted and $residuals are NULL.\n",
           "  - To obtain OOB-based fitted values, refit with compute.oob = TRUE\n",
-          "    (requires replace = TRUE or sample.fraction < 1).\n".
+          "    (requires replace = TRUE or sample.fraction < 1).\n"
         )
         result$fitted    <- NULL
         result$residuals <- NULL
@@ -429,36 +429,36 @@ DirichletRF <- function(X, Y, num.trees = 100, max.depth = 10,
 }
 
 
-#' Custom Print Method for dirichlet_forest Objects
+#' Custom Print Method for DirichletRF Objects
 #'
 #' Suppresses the display of large data matrices (Y_train, fitted,
 #' residuals) when the object is printed, while keeping them accessible
 #' via \code{$}.
 #'
-#' @param x A \code{dirichlet_forest} object.
+#' @param x A \code{DirichletRF} object.
 #' @param ... Further arguments passed to or from other methods.
 #'
-#' @return Invisibly returns \code{x}, the \code{dirichlet_forest} object
+#' @return Invisibly returns \code{x}, the \code{DirichletRF} object
 #'   unchanged. Called primarily for its side effect of printing a summary
 #'   of the model to the console.
 #' @seealso
-#' \code{\link{predict.dirichlet_forest}} for point predictions on new data
+#' \code{\link{predict.DirichletRF}} for point predictions on new data
 #'   (call as \code{predict(forest, newdata)}, documented under
-#'   \code{?predict.dirichlet_forest}).
-#' \code{\link{sample.dirichlet_forest}} for drawing compositional samples
+#'   \code{?predict.DirichletRF}).
+#' \code{\link{sample_conditional}} for drawing compositional samples
 #'   from the conditional predictive distribution (requires
 #'   \code{distributional = TRUE}).
-#' \code{\link{importance.dirichlet_forest}} for impurity-based (gain and
+#' \code{\link{importance.DirichletRF}} for impurity-based (gain and
 #'   count) feature importance.
 #' \code{\link{permutation_importance}} for permutation-based OOB feature
 #'   importance (requires \code{compute.oob = TRUE}).
 #' \code{\link{predict_weights}} for proximity weights for new observations
 #'   (requires \code{distributional = TRUE}).
 #' 
-#' @rdname print.dirichlet_forest
+#' @rdname print.DirichletRF
 #' @aliases print
 #' @export
-print.dirichlet_forest <- function(x, ...) {
+print.DirichletRF <- function(x, ...) {
 
   N <- nrow(x$Y_train)
   K <- ncol(x$Y_train)
@@ -516,10 +516,10 @@ print.dirichlet_forest <- function(x, ...) {
 
 #' Predict with a Dirichlet Forest
 #'
-#' Makes predictions using a fitted \code{dirichlet_forest} object returned
+#' Makes predictions using a fitted \code{DirichletRF} object returned
 #' by \code{\link{DirichletRF}}.
 #'
-#' @param object A \code{dirichlet_forest} object.
+#' @param object A \code{DirichletRF} object.
 #' @param newdata A numeric matrix of new covariates (n_new x p).
 #' @param ... Currently unused.
 #'
@@ -532,12 +532,12 @@ print.dirichlet_forest <- function(x, ...) {
 #' }
 #'
 #' @seealso
-#' \code{\link{print.dirichlet_forest}} for a summary of the fitted object
+#' \code{\link{print.DirichletRF}} for a summary of the fitted object
 #'   (call as \code{print(forest)} or just \code{forest}).
-#' \code{\link{sample.dirichlet_forest}} for drawing compositional samples
+#' \code{\link{sample_conditional}} for drawing compositional samples
 #'   from the conditional predictive distribution (requires
 #'   \code{distributional = TRUE}).
-#' \code{\link{importance.dirichlet_forest}} for impurity-based (gain and
+#' \code{\link{importance.DirichletRF}} for impurity-based (gain and
 #'   count) feature importance.
 #' \code{\link{permutation_importance}} for permutation-based OOB feature
 #'   importance (requires \code{compute.oob = TRUE}).
@@ -568,10 +568,10 @@ print.dirichlet_forest <- function(x, ...) {
 #' param_pred  <- pred$alpha_predictions / rowSums(pred$alpha_predictions)
 #' single_pred <- predict(forest, Xtest[1, , drop = FALSE])
 #' }
-#' @rdname predict.dirichlet_forest
+#' @rdname predict.DirichletRF
 #' @aliases predict
 #' @export
-predict.dirichlet_forest <- function(object, newdata, ...) {
+predict.DirichletRF <- function(object, newdata, ...) {
 
   X_new <- newdata
 
@@ -596,10 +596,9 @@ predict.dirichlet_forest <- function(object, newdata, ...) {
                                 use_leaf_predictions = TRUE))
 }
 
-
-#' Draw a Conditional Sample from a Dirichlet Forest
+#' Draw Conditional Samples from a Dirichlet Forest
 #'
-#' Given a fitted \code{dirichlet_forest} built with
+#' Given a fitted \code{DirichletRF} built with
 #' \code{distributional = TRUE} and a single test covariate vector, draws
 #' \code{size} compositional observations from the forest-weighted empirical
 #' distribution over the training responses. Each training observation
@@ -607,7 +606,7 @@ predict.dirichlet_forest <- function(object, newdata, ...) {
 #' point in the same leaf across all trees; the returned rows are a
 #' weighted-bootstrap draw from those training Y rows.
 #'
-#' @param object A \code{dirichlet_forest} object built with
+#' @param object A \code{DirichletRF} object built with
 #'   \code{distributional = TRUE}.
 #' @param x_new A numeric vector of length p (a single test covariate point).
 #' @param size A positive integer giving the number of compositional
@@ -619,15 +618,11 @@ predict.dirichlet_forest <- function(object, newdata, ...) {
 #'   are inherited from the training Y matrix if available.
 #'
 #' @seealso
-#' \code{\link{predict.dirichlet_forest}} for point predictions on new data.
-#' \code{\link{print.dirichlet_forest}} for a summary of the fitted object
-#'   (call as \code{print(forest)} or just \code{forest}).
-#' \code{\link{importance.dirichlet_forest}} for impurity-based (gain and
-#'   count) feature importance.
-#' \code{\link{permutation_importance}} for permutation-based OOB feature
-#'   importance (requires \code{compute.oob = TRUE}).
-#' \code{\link{predict_weights}} for proximity weights for new observations
-#'   (requires \code{distributional = TRUE}).
+#' \code{\link{predict.DirichletRF}} for point predictions on new data.
+#' \code{\link{print.DirichletRF}} for a summary of the fitted object.
+#' \code{\link{importance.DirichletRF}} for impurity-based feature importance.
+#' \code{\link{permutation_importance}} for permutation-based OOB feature importance.
+#' \code{\link{predict_weights}} for proximity weights for new observations.
 #'
 #' @examples
 #' set.seed(1)
@@ -638,23 +633,14 @@ predict.dirichlet_forest <- function(object, newdata, ...) {
 #' forest <- DirichletRF(X, Y, num.trees = 20, num.cores = 1,
 #'                       distributional = TRUE)
 #' x_test <- rnorm(p)
-#' draws  <- sample(forest, x_test, size = 200L)
+#' draws  <- sample_conditional(forest, x_test, size = 200L)
 #' colMeans(draws)   # estimated conditional mean of Y | x_test
-#' @rdname sample.dirichlet_forest
+#'
 #' @export
-sample <- function(object, ...) UseMethod("sample")
-
-#' @rdname sample.dirichlet_forest
-#' @export
-sample.default <- function(x, size, replace = FALSE, prob = NULL, ...)
-  base::sample(x, size, replace, prob)
-
-#' @rdname sample.dirichlet_forest
-#' @export
-sample.dirichlet_forest <- function(object, x_new, size = 100L) {
+sample_conditional <- function(object, x_new, size = 100L) {
 
   if (!isTRUE(object$distributional))
-    stop("sample() requires the forest to be built with distributional = TRUE")
+    stop("sample_conditional() requires the forest to be built with distributional = TRUE")
 
   if (!is.numeric(x_new) || !is.vector(x_new))
     stop("x_new must be a numeric vector (one test point)")
@@ -671,11 +657,10 @@ sample.dirichlet_forest <- function(object, x_new, size = 100L) {
   result
 }
 
-
 #' Feature Importance for a Dirichlet Forest
 #'
 #' Returns a data frame summarising feature importance from a fitted
-#' \code{dirichlet_forest} object. Two measures are provided:
+#' \code{DirichletRF} object. Two measures are provided:
 #' \describe{
 #'   \item{\code{gain}}{Total likelihood gain accumulated across all splits
 #'     where this feature was selected (raw, summed over all trees).}
@@ -687,7 +672,7 @@ sample.dirichlet_forest <- function(object, x_new, size = 100L) {
 #' }
 #' The data frame is sorted by \code{gain_normalised} in descending order.
 #'
-#' @param object A \code{dirichlet_forest} object returned by
+#' @param object A \code{DirichletRF} object returned by
 #'   \code{\link{DirichletRF}}.
 #' @param ... Currently unused.
 #'
@@ -696,10 +681,10 @@ sample.dirichlet_forest <- function(object, x_new, size = 100L) {
 #'   \code{gain_normalised} descending.
 #' 
 #' @seealso
-#' \code{\link{predict.dirichlet_forest}} for point predictions on new data.
-#' \code{\link{print.dirichlet_forest}} for a summary of the fitted object
+#' \code{\link{predict.DirichletRF}} for point predictions on new data.
+#' \code{\link{print.DirichletRF}} for a summary of the fitted object
 #'   (call as \code{print(forest)} or just \code{forest}).
-#' \code{\link{sample.dirichlet_forest}} for drawing compositional samples
+#' \code{\link{sample_conditional}} for drawing compositional samples
 #'   from the conditional predictive distribution (requires
 #'   \code{distributional = TRUE}).
 #' \code{\link{permutation_importance}} for permutation-based OOB feature
@@ -716,13 +701,13 @@ sample.dirichlet_forest <- function(object, x_new, size = 100L) {
 #' forest <- DirichletRF(X, Y, num.trees = 10, num.cores = 1)
 #' importance(forest)
 #'
-#' @rdname importance.dirichlet_forest
+#' @rdname importance.DirichletRF
 #' @export
 importance <- function(object, ...) UseMethod("importance")
 
-#' @rdname importance.dirichlet_forest
+#' @rdname importance.DirichletRF
 #' @export
-importance.dirichlet_forest <- function(object, ...) {
+importance.DirichletRF <- function(object, ...) {
   imp <- object$importance
   if (is.null(imp))
     stop("No importance information found. Please refit with the current version.")
@@ -776,7 +761,7 @@ importance.dirichlet_forest <- function(object, ...) {
 #' where \eqn{\mathrm{VI}_{b,j}} denotes the bracketed quantity above
 #' for a single tree.
 #'
-#' @param object A \code{dirichlet_forest} object fitted with
+#' @param object A \code{DirichletRF} object fitted with
 #'   \code{compute.oob = TRUE}.
 #' @param X The training covariate matrix (n x p) passed to
 #'   \code{\link{DirichletRF}}. Required because leaf predictions are
@@ -829,13 +814,13 @@ importance.dirichlet_forest <- function(object, ...) {
 #' trees.
 #'
 #' @seealso
-#' \code{\link{predict.dirichlet_forest}} for point predictions on new data.
-#' \code{\link{print.dirichlet_forest}} for a summary of the fitted object
+#' \code{\link{predict.DirichletRF}} for point predictions on new data.
+#' \code{\link{print.DirichletRF}} for a summary of the fitted object
 #'   (call as \code{print(forest)} or just \code{forest}).
-#' \code{\link{sample.dirichlet_forest}} for drawing compositional samples
+#' \code{\link{sample_conditional}} for drawing compositional samples
 #'   from the conditional predictive distribution (requires
 #'   \code{distributional = TRUE}).
-#' \code{\link{importance.dirichlet_forest}} for impurity-based (gain and
+#' \code{\link{importance.DirichletRF}} for impurity-based (gain and
 #'   count) feature importance.
 #' \code{\link{predict_weights}} for proximity weights for new observations
 #'   (requires \code{distributional = TRUE}).
@@ -859,8 +844,8 @@ permutation_importance <- function(object, X,
                                    num.permutations = 5L,
                                    seed             = 42L) {
 
-  if (!inherits(object, "dirichlet_forest"))
-    stop("object must be a dirichlet_forest")
+  if (!inherits(object, "DirichletRF"))
+    stop("object must be a DirichletRF")
   if (!isTRUE(object$compute.oob))
     stop("Permutation importance requires compute.oob = TRUE.")
 
@@ -891,7 +876,7 @@ permutation_importance <- function(object, X,
 #' and can be used to estimate conditional quantities such as means,
 #' variances, or probabilities for the new covariate point.
 #'
-#' @param object A \code{dirichlet_forest} object built with
+#' @param object A \code{DirichletRF} object built with
 #'   \code{distributional = TRUE}.
 #' @param newdata A numeric matrix of new covariates (n_test x p).
 #'   Column order must match the training matrix passed to
@@ -912,13 +897,13 @@ permutation_importance <- function(object, X,
 #' \code{compute.oob = TRUE}.
 #'
 #' @seealso
-#' \code{\link{predict.dirichlet_forest}} for point predictions on new data.
-#' \code{\link{print.dirichlet_forest}} for a summary of the fitted object
+#' \code{\link{predict.DirichletRF}} for point predictions on new data.
+#' \code{\link{print.DirichletRF}} for a summary of the fitted object
 #'   (call as \code{print(forest)} or just \code{forest}).
-#' \code{\link{sample.dirichlet_forest}} for drawing compositional samples
+#' \code{\link{sample_conditional}} for drawing compositional samples
 #'   from the conditional predictive distribution (requires
 #'   \code{distributional = TRUE}).
-#' \code{\link{importance.dirichlet_forest}} for impurity-based (gain and
+#' \code{\link{importance.DirichletRF}} for impurity-based (gain and
 #'   count) feature importance.
 #' \code{\link{permutation_importance}} for permutation-based OOB feature
 #'   importance (requires \code{compute.oob = TRUE}).
@@ -947,8 +932,8 @@ permutation_importance <- function(object, X,
 #'
 #' @export
 predict_weights <- function(object, newdata) {
-  if (!inherits(object, "dirichlet_forest"))
-    stop("object must be a dirichlet_forest")
+  if (!inherits(object, "DirichletRF"))
+    stop("object must be a DirichletRF")
   if (!isTRUE(object$distributional))
     stop("predict_weights requires distributional = TRUE")
   if (!is.matrix(newdata)) newdata <- as.matrix(newdata)

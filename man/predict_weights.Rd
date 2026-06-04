@@ -7,7 +7,7 @@
 predict_weights(object, newdata)
 }
 \arguments{
-\item{object}{A \code{dirichlet_forest} object built with
+\item{object}{A \code{DirichletRF} object built with
 \code{distributional = TRUE}.}
 
 \item{newdata}{A numeric matrix of new covariates (n_test x p).
@@ -62,13 +62,13 @@ Y_hat <- W \%*\% Y   # 5 x k
 
 }
 \seealso{
-\code{\link{predict.dirichlet_forest}} for point predictions on new data.
-\code{\link{print.dirichlet_forest}} for a summary of the fitted object
+\code{\link{predict.DirichletRF}} for point predictions on new data.
+\code{\link{print.DirichletRF}} for a summary of the fitted object
 (call as \code{print(forest)} or just \code{forest}).
-\code{\link{sample.dirichlet_forest}} for drawing compositional samples
+\code{\link{sample_conditional}} for drawing compositional samples
 from the conditional predictive distribution (requires
 \code{distributional = TRUE}).
-\code{\link{importance.dirichlet_forest}} for impurity-based (gain and
+\code{\link{importance.DirichletRF}} for impurity-based (gain and
 count) feature importance.
 \code{\link{permutation_importance}} for permutation-based OOB feature
 importance (requires \code{compute.oob = TRUE}).

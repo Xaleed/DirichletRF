@@ -2,15 +2,15 @@
 % Please edit documentation in R/dirichlet_forest.R
 \name{importance}
 \alias{importance}
-\alias{importance.dirichlet_forest}
+\alias{importance.DirichletRF}
 \title{Feature Importance for a Dirichlet Forest}
 \usage{
 importance(object, ...)
 
-\method{importance}{dirichlet_forest}(object, ...)
+\method{importance}{DirichletRF}(object, ...)
 }
 \arguments{
-\item{object}{A \code{dirichlet_forest} object returned by
+\item{object}{A \code{DirichletRF} object returned by
 \code{\link{DirichletRF}}.}
 
 \item{...}{Currently unused.}
@@ -22,7 +22,7 @@ A data frame with columns \code{feature}, \code{gain},
 }
 \description{
 Returns a data frame summarising feature importance from a fitted
-\code{dirichlet_forest} object. Two measures are provided:
+\code{DirichletRF} object. Two measures are provided:
 \describe{
 \item{\code{gain}}{Total likelihood gain accumulated across all splits
 where this feature was selected (raw, summed over all trees).}
@@ -46,10 +46,10 @@ importance(forest)
 
 }
 \seealso{
-\code{\link{predict.dirichlet_forest}} for point predictions on new data.
-\code{\link{print.dirichlet_forest}} for a summary of the fitted object
+\code{\link{predict.DirichletRF}} for point predictions on new data.
+\code{\link{print.DirichletRF}} for a summary of the fitted object
 (call as \code{print(forest)} or just \code{forest}).
-\code{\link{sample.dirichlet_forest}} for drawing compositional samples
+\code{\link{sample_conditional}} for drawing compositional samples
 from the conditional predictive distribution (requires
 \code{distributional = TRUE}).
 \code{\link{permutation_importance}} for permutation-based OOB feature

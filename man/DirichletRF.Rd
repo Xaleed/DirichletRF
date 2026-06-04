@@ -88,7 +88,7 @@ Not available when \code{replace = FALSE} and \code{sample.fraction = 1}
 since no held-out observations exist. Default is \code{FALSE}.}
 }
 \value{
-A list of class \code{dirichlet_forest} which contains the
+A list of class \code{DirichletRF} which contains the
 following elements:
 \describe{
 \item{\code{type}}{Parallelisation type used: \code{"openmp"} or
@@ -315,15 +315,15 @@ Directionality, and Space-Time Dynamics.
 Chapman & Hall/CRC. ISBN: 9781032903910.
 }
 \seealso{
-\code{\link{predict.dirichlet_forest}} for point predictions on new data
+\code{\link{predict.DirichletRF}} for point predictions on new data
 (call as \code{predict(forest, newdata)}, documented under
-\code{?predict.dirichlet_forest}).
-\code{\link{print.dirichlet_forest}} for a summary of the fitted object
+\code{?predict.DirichletRF}).
+\code{\link{print.DirichletRF}} for a summary of the fitted object
 (call as \code{print(forest)} or just \code{forest}).
-\code{\link{sample.dirichlet_forest}} for drawing compositional samples
+\code{\link{sample_conditional}} for drawing compositional samples
 from the conditional predictive distribution (requires
 \code{distributional = TRUE}).
-\code{\link{importance.dirichlet_forest}} for impurity-based (gain and
+\code{\link{importance.DirichletRF}} for impurity-based (gain and
 count) feature importance.
 \code{\link{permutation_importance}} for permutation-based OOB feature
 importance (requires \code{compute.oob = TRUE}).
